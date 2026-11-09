@@ -119,6 +119,22 @@ def test_search_tickets_follows_paging(client: HubSpotClient) -> None:
 
 
 @respx.mock
+def test_search_can_exclude_a_pipeline(client: HubSpotClient) -> None:
+    """10분 스윕이 「우리 파이프라인 밖에서 바뀐 티켓」을 묻는 모양 (2026-11-09). 운영 포털에서
+    읽기로 확인한 연산자가 `NEQ` 다 — 같은 검색이 하루 14건 · 일주일 71건을 돌려줬다."""
+    route = respx.post(f"{BASE_URL}/crm/v3/objects/tickets/search").mock(
+        return_value=httpx.Response(200, json={"results": []})
+    )
+
+    client.search_tickets_sync(datetime(2026, 11, 9), exclude_pipeline="798618015")
+
+    filters = json.loads(route.calls[0].request.content)["filterGroups"][0]["filters"]
+    assert filters[0]["propertyName"] == "hs_lastmodifieddate"
+    assert {"propertyName": "hs_pipeline", "operator": "NEQ", "value": "798618015"} in filters
+    assert not any(f["operator"] == "EQ" and f["propertyName"] == "hs_pipeline" for f in filters)
+
+
+@respx.mock
 def test_bulk_ticket_walk_retries_a_429_instead_of_aborting(client: HubSpotClient, monkeypatch) -> None:
     """The backfill walks ~30 pages back to back and tripped HubSpot's 100/10s cap.
 

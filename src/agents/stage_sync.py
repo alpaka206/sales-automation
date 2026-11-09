@@ -308,6 +308,63 @@ def _ticket_pipeline(ticket_id: str) -> str | None:
     return getattr(ticket, "pipeline", None)
 
 
+def _release_if_outside(conversation_id: int, ticket_id: str, source: str) -> bool:
+    """그 티켓이 **지금** 우리 파이프라인 밖에 있으면 대화를 내립니다. 내렸으면 True.
+
+    부르는 곳이 둘입니다 — 매핑에 없는 단계를 들고 온 웹훅(`_handle_unmapped_stage`)과
+    10분 스윕(`release_tickets_moved_out`). 둘 다 지우기 직전에 **티켓을 다시 읽습니다**:
+    웹훅은 stage id 만 들고 오고, 스윕의 검색 색인은 몇 초씩 늦습니다 — 나갔다가 곧바로
+    돌아온 티켓을 옛 색인으로 지우면 안 됩니다. 못 읽으면 안 지웁니다(`_ticket_pipeline`).
+    """
+    from .hubspot_backfill import B2B_PIPELINE_ID
+
+    pipeline = _ticket_pipeline(ticket_id)
+    if not pipeline or str(pipeline) == B2B_PIPELINE_ID:
+        return False
+    from .hubspot_reconcile import delete_conversation
+
+    # **티켓 번호가 아니라 문의 번호를 적습니다.** `/logs` 의 스크러버가 9자리 이상
+    # 숫자를 전화번호로 보고 지우는데(`common/log_buffer.py`) 허브스팟 티켓 번호가 딱
+    # 거기 걸립니다 — 「티켓 [REDACTED_PHONE] 를 내렸습니다」는 아무것도 안 알려 줍니다.
+    # 문의 번호는 짧아 살아남고, 지운 뒤에 그것이 무엇이었는지 찾는 유일한 단서입니다.
+    logger.warning(
+        "문의 #%s 의 티켓이 우리 파이프라인 밖으로 옮겨졌습니다 (source=%s). 목록에서 내립니다.",
+        conversation_id, source,
+    )
+    delete_conversation(conversation_id, ticket_id)
+    return True
+
+
+def release_tickets_moved_out(ticket_ids: list[str], source: str = "poller") -> int:
+    """다른 파이프라인에서 바뀐 티켓 중 **우리가 들고 있는 것**을 내립니다. 내린 수를 돌려줍니다.
+
+    10분 스윕은 우리 파이프라인만 검색하므로 그 밖으로 나간 티켓은 다시 못 만납니다 — 그
+    이동을 아는 길이 웹훅 한 번뿐이었고, 그 한 번이 대화가 아직 없거나(초안 작성 직전) 다시
+    생기기 전(실패한 초안 작업의 재시도)에 오면 대화가 목록에 영영 남았습니다(2026-11-05).
+    스윕이 「우리 파이프라인 밖에서 바뀐 티켓」을 한 번 더 검색해 여기로 넘깁니다. 우리가
+    모르는 티켓은 DB 조회 한 번으로 걸러지고, 허브스팟을 다시 읽는 것은 우리 티켓뿐입니다.
+    """
+    ids = [str(ticket_id) for ticket_id in ticket_ids if ticket_id]
+    if not ids:
+        return 0
+    with SessionLocal() as session:
+        held = session.execute(
+            select(Conversation.id, Conversation.hubspot_ticket_id).where(
+                Conversation.hubspot_ticket_id.in_(ids)
+            )
+        ).all()
+    released = 0
+    for conversation_id, ticket_id in held:
+        try:
+            if _release_if_outside(conversation_id, str(ticket_id), source):
+                released += 1
+        except Exception:
+            # 한 건이 실패해도 나머지는 갑니다. 검색 창이 회차 간격(10분)보다 15분 겹치므로
+            # 다음 회차가 한 번 더 봅니다.
+            logger.exception("파이프라인 밖으로 나간 문의 #%s 를 내리지 못했습니다.", conversation_id)
+    return released
+
+
 def _handle_unmapped_stage(
     ticket_id: str | None, hubspot_stage_id: str | None, source: str
 ) -> None:
@@ -315,9 +372,10 @@ def _handle_unmapped_stage(
 
     ① **우리 티켓이 다른 파이프라인으로 넘어갔다.** 우리 관할이 아니게 된 문의입니다.
        티켓이 지워졌을 때와 같은 처리를 합니다(`delete_conversation` — 대화·메시지는
-       지우고 연락처·계약·소통 히스토리는 남깁니다). 안 지우면 **영영 남습니다**: 10분
-       스윕은 우리 파이프라인만 검색하므로 나간 티켓을 다시 만나지 못하고, 웹훅은 stage
-       id 만 들고 오므로 파이프라인이 바뀐 것 자체를 알 수 없습니다. 되돌아오면 스윕이
+       지우고 연락처·계약·소통 히스토리는 남깁니다). 웹훅은 stage id 만 들고 오므로
+       파이프라인은 티켓을 다시 읽어 확인합니다(`_release_if_outside`). 이 웹훅이 대화가
+       아직 없을 때 오면 여기서는 할 일이 없고, 그 몫은 10분 스윕의 「우리 파이프라인 밖에서
+       바뀐 티켓」 검색이 받습니다(`release_tickets_moved_out`, 2026-11-09). 되돌아오면 스윕이
        모르는 티켓으로 다시 주워 옵니다(`hubspot_backfill.adopt_ticket`).
     ② **애초에 남의 파이프라인 티켓.** 웹훅은 포털 전체를 보내므로 대부분 이쪽입니다.
        조용히 넘어갑니다 — 예전에는 이것까지 경고라 로그가 남의 티켓으로 가득 찼고,
@@ -341,21 +399,7 @@ def _handle_unmapped_stage(
         )
         return None
 
-    from .hubspot_backfill import B2B_PIPELINE_ID
-
-    pipeline = _ticket_pipeline(ticket_id)
-    if pipeline and str(pipeline) != B2B_PIPELINE_ID:
-        from .hubspot_reconcile import delete_conversation
-
-        # **티켓 번호가 아니라 문의 번호를 적습니다.** `/logs` 의 스크러버가 9자리 이상
-        # 숫자를 전화번호로 보고 지우는데(`common/log_buffer.py`) 허브스팟 티켓 번호가 딱
-        # 거기 걸립니다 — 「티켓 [REDACTED_PHONE] 를 내렸습니다」는 아무것도 안 알려 줍니다.
-        # 문의 번호는 짧아 살아남고, 지운 뒤에 그것이 무엇이었는지 찾는 유일한 단서입니다.
-        logger.warning(
-            "문의 #%s 의 티켓이 우리 파이프라인 밖으로 옮겨졌습니다 (source=%s). 목록에서 내립니다.",
-            conversation_id, source,
-        )
-        delete_conversation(conversation_id, str(ticket_id))
+    if _release_if_outside(conversation_id, str(ticket_id), source):
         return None
 
     missing = sorted(set(LOCAL_STAGE_TO_SETTING) - set(stage_id_to_local().values()))

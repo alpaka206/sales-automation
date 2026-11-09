@@ -335,8 +335,11 @@ def test_poller_reconcile_sweeps_every_stage(db, stages, monkeypatch):
 
     class FakeHubSpot:
         def search_tickets_sync(
-            self, created_after, pipeline_stage=None, limit=100, pipeline=None
+            self, created_after, pipeline_stage=None, limit=100, pipeline=None,
+            exclude_pipeline=None,
         ):
+            if exclude_pipeline:  # 밖으로 나간 티켓 검색 — 이 테스트에는 없다
+                return []
             captured["pipeline_stage"] = pipeline_stage
             captured["pipeline"] = pipeline
             return [TicketDTO(id=TICKET, pipeline_stage="1193733925")]
@@ -368,8 +371,11 @@ def test_reconcile_survives_one_bad_ticket(db, stages, monkeypatch):
 
     class FakeHubSpot:
         def search_tickets_sync(
-            self, created_after, pipeline_stage=None, limit=100, pipeline=None
+            self, created_after, pipeline_stage=None, limit=100, pipeline=None,
+            exclude_pipeline=None,
         ):
+            if exclude_pipeline:
+                return []
             return [
                 TicketDTO(id="boom", pipeline_stage="1196772135"),
                 TicketDTO(id=TICKET, pipeline_stage="1196772135"),
@@ -389,6 +395,117 @@ def test_reconcile_survives_one_bad_ticket(db, stages, monkeypatch):
 
     with db() as session:
         assert session.query(Conversation).filter_by(hubspot_ticket_id=TICKET).one().stage == "won"
+
+
+# ---- 우리 파이프라인 밖으로 나간 티켓 — 스윕도 본다 (2026-11-09) ----------------------
+
+OTHER_PIPELINE = "777000111"
+
+
+def _moved_out_hubspot(monkeypatch, db, *, moved_out, pipeline_now):
+    """B2B 검색은 비어 있고, 밖으로 나간 티켓 검색은 ``moved_out`` 을 돌려주는 허브스팟.
+
+    ``pipeline_now`` 는 지우기 직전에 티켓을 다시 읽었을 때의 파이프라인이다(예외면 못 읽음).
+    무엇을 물었는지는 돌려주는 dict 에 적힌다.
+    """
+    from src.agents import hubspot_reconcile, inbound_poller
+    from src.integrations import hubspot as hubspot_module
+    from src.integrations.hubspot_models import TicketDTO
+
+    monkeypatch.setattr(inbound_poller, "SessionLocal", db)
+    monkeypatch.setattr(hubspot_reconcile, "SessionLocal", db)
+    asked: dict = {"excluded": [], "read": []}
+
+    class FakeHubSpot:
+        def search_tickets_sync(
+            self, created_after, pipeline_stage=None, limit=100, pipeline=None,
+            exclude_pipeline=None,
+        ):
+            if not exclude_pipeline:
+                return []
+            asked["excluded"].append(exclude_pipeline)
+            return moved_out
+
+        def get_ticket_sync(self, ticket_id):
+            asked["read"].append(ticket_id)
+            if isinstance(pipeline_now, Exception):
+                raise pipeline_now
+            return TicketDTO(id=ticket_id, pipeline=pipeline_now)
+
+    monkeypatch.setattr(inbound_poller, "HubSpotClient", lambda *a, **k: FakeHubSpot())
+    monkeypatch.setattr(hubspot_module, "HubSpotClient", lambda *a, **k: FakeHubSpot())
+    return asked
+
+
+def test_the_sweep_releases_a_ticket_that_moved_to_another_pipeline(db, stages, monkeypatch):
+    """나간 티켓을 아는 길이 웹훅 한 번뿐이면 안 됩니다 (2026-11-05 운영 사고).
+
+    초안을 쓰던 작업이 실패 후 재시도하며 웹훅이 지운 대화를 되살렸고, 그 티켓은 이미 다른
+    파이프라인이라 우리 파이프라인만 훑는 스윕이 다시 못 만났습니다 — 목록에 남은 채 며칠이
+    지났습니다. 스윕이 「우리 파이프라인 밖에서 바뀐 티켓」을 따로 물어 우리가 들고 있는 것을
+    내립니다. 모르는 티켓은 주워 오지도 다시 읽지도 않습니다 — CS 파이프라인이 들어올 길은 없습니다.
+    """
+    from src.agents import inbound_poller
+    from src.agents.hubspot_backfill import B2B_PIPELINE_ID
+    from src.integrations.hubspot_models import TicketDTO
+
+    asked = _moved_out_hubspot(
+        monkeypatch, db,
+        moved_out=[
+            TicketDTO(id=TICKET, pipeline=OTHER_PIPELINE, pipeline_stage="555000111"),
+            TicketDTO(id="cs-ticket", pipeline=OTHER_PIPELINE, pipeline_stage="555000112"),
+        ],
+        pipeline_now=OTHER_PIPELINE,
+    )
+
+    assert inbound_poller.reconcile_ticket_stages_once() == 1
+    assert asked["excluded"] == [B2B_PIPELINE_ID]
+    assert asked["read"] == [TICKET], "우리가 모르는 티켓은 다시 읽지 않습니다"
+    with db() as session:
+        assert session.query(Conversation).filter_by(hubspot_ticket_id=TICKET).one_or_none() is None
+        assert session.query(Conversation).filter_by(hubspot_ticket_id="cs-ticket").one_or_none() is None
+
+
+@pytest.mark.parametrize("pipeline_now", ["back", RuntimeError("HubSpot down")])
+def test_the_sweep_rereads_the_ticket_before_it_releases_it(db, stages, monkeypatch, pipeline_now):
+    """검색 색인은 몇 초씩 늦습니다. 나갔다가 곧바로 돌아온 티켓을 옛 색인으로 지우면 안 됩니다 —
+    지우기 직전에 티켓을 다시 읽고, 지금 우리 파이프라인이면 둡니다. **못 읽어도 둡니다**: 「모른다」는
+    「나갔다」가 아닙니다(`_ticket_pipeline`)."""
+    from src.agents import inbound_poller
+    from src.agents.hubspot_backfill import B2B_PIPELINE_ID
+    from src.integrations.hubspot_models import TicketDTO
+
+    _moved_out_hubspot(
+        monkeypatch, db,
+        moved_out=[TicketDTO(id=TICKET, pipeline=OTHER_PIPELINE, pipeline_stage="555000111")],
+        pipeline_now=B2B_PIPELINE_ID if pipeline_now == "back" else pipeline_now,
+    )
+
+    assert inbound_poller.reconcile_ticket_stages_once() == 0
+    with db() as session:
+        assert session.query(Conversation).filter_by(hubspot_ticket_id=TICKET).one().stage == "new"
+
+
+def test_a_failed_moved_out_search_keeps_the_watermark(db, stages, monkeypatch):
+    """밖으로 나간 티켓 검색이 실패한 회차는 워터마크를 안 밉니다 — 밀면 그 창에 나간 티켓은
+    다음 회차의 창 밖이라 다시 못 만납니다. 단계 맞추기 · 주워 오기는 다시 봐도 결과가 같습니다."""
+    from src.agents import inbound_poller
+    from src.db.models import Event
+
+    _moved_out_hubspot(monkeypatch, db, moved_out=[], pipeline_now=OTHER_PIPELINE)
+
+    class Broken:
+        def search_tickets_sync(self, created_after, exclude_pipeline=None, **kwargs):
+            if exclude_pipeline:
+                raise RuntimeError("HubSpot down")
+            return []
+
+    monkeypatch.setattr(inbound_poller, "HubSpotClient", lambda *a, **k: Broken())
+
+    inbound_poller.reconcile_ticket_stages_once()
+    with db() as session:
+        markers = session.query(Event).filter_by(kind=inbound_poller.STAGE_POLL_MARKER_KIND)
+        assert markers.count() == 0
 
 
 # ---- A human answered in HubSpot while our draft was still waiting ----------------
@@ -662,9 +779,10 @@ def test_a_ticket_that_never_passed_through_new_is_picked_up(db, stages, monkeyp
 
     class FakeHubSpot:
         def search_tickets_sync(
-            self, created_after, pipeline_stage=None, limit=100, pipeline=None
+            self, created_after, pipeline_stage=None, limit=100, pipeline=None,
+            exclude_pipeline=None,
         ):
-            return [fresh]
+            return [] if exclude_pipeline else [fresh]
 
         def get_ticket_primary_contact_sync(self, ticket_id):
             return "hs-9001"

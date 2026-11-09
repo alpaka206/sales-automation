@@ -625,6 +625,16 @@ class InboundAgent:
         """Process an inbound webhook event. Returns summary dict or None if skipped."""
         contact_info = self._fetch_contact(event)
 
+        # **이어 쓸 초안이 그 사이 지워졌으면 이어 쓰기가 아닙니다** (2026-11-09). 초안을 쓰는
+        # 동안 티켓이 다른 파이프라인으로 옮겨지면 웹훅이 대화를 통째로 지웁니다
+        # (`stage_sync._handle_unmapped_stage`) — 초안 행도 같이 갑니다. 그 작업은 「대화를 찾을
+        # 수 없습니다」로 실패해 재시도되는데, 작업에는 그 초안 번호가 남아 있어서 아래 단계
+        # 관문을 비켜 갔고, `_persist_placeholder` 가 지워진 연락처 · 대화(New) · 초안을 **새로
+        # 만들었습니다.** 그 티켓은 이미 우리 파이프라인 밖이라 10분 스윕도 다시 안 만나고, 이동
+        # 웹훅은 한 번뿐이라 목록에 영영 남았습니다(2026-11-05 문의 #461 이 지워진 6분 뒤 되살아났다).
+        # 번호만 남은 초안은 새 접수와 똑같이 단계부터 다시 봅니다.
+        resume_message_id = self._live_draft_id(event.get("_draft_message_id"))
+
         # **이미 있는 초안으로 돌아온 작업은 단계로 막지 않습니다.** 이 관문은 「새 초안을
         # 저절로 만들지 마라」는 규칙이지 「이 초안을 마저 쓰지 마라」가 아닙니다. 막으면
         # 리스가 끊겨 돌아온 작업도, 운영자가 누른 「재생성」도 그 자리에서 조용히 멈추고
@@ -633,7 +643,7 @@ class InboundAgent:
         expected_stage = settings.HUBSPOT_TICKET_STAGE_NEW.strip()
         if (
             expected_stage
-            and not event.get("_draft_message_id")
+            and not resume_message_id
             and contact_info.get("ticket_id")
             and contact_info.get("ticket_stage") != expected_stage
         ):
@@ -664,7 +674,6 @@ class InboundAgent:
 
         # Ticket retries must never create a second usable reply. For contact-only
         # events, only an unfinished draft blocks the next genuine customer message.
-        resume_message_id = event.get("_draft_message_id")
         existing = self._existing_pending_draft_id(contact_info, resume_message_id)
         if existing is not None:
             logger.warning(
@@ -918,6 +927,18 @@ class InboundAgent:
                 session.commit()
         except Exception:
             logger.warning("Sheet mirror skipped/failed for msg %d.", message_id, exc_info=True)
+
+    def _live_draft_id(self, message_id: int | None) -> int | None:
+        """이어 쓸 초안이 아직 있으면 그 번호, 그 사이 지워졌으면 None (위 `handle` 의 주석)."""
+        if not message_id:
+            return None
+        with SessionLocal() as session:
+            if session.get(Message, message_id) is not None:
+                return message_id
+        logger.info(
+            "이어 쓸 초안 %s 이 그 사이 지워졌습니다 — 새 접수처럼 단계부터 다시 봅니다.", message_id
+        )
+        return None
 
     def _resumed_draft(self, message_id: int | None) -> tuple[str | None, str | None, str | None]:
         """이어 쓰는 초안의 (prompt_variant, 대화에 저장된 문의 언어, 저장된 문의 유형). 새 초안이면 셋 다 None."""

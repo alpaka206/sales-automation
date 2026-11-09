@@ -2047,6 +2047,7 @@ class HubSpotClient:
         pipeline_stage: str | None = None,
         limit: int = 100,
         pipeline: str | None = None,
+        exclude_pipeline: str | None = None,
     ) -> list[TicketDTO]:
         """Tickets changed after a timestamp, following HubSpot search pages.
 
@@ -2054,7 +2055,9 @@ class HubSpotClient:
         another stage and later moved into the configured New stage.
 
         ``pipeline`` narrows to one pipeline across ALL its stages — that is what a
-        backfill wants, whereas ``pipeline_stage`` pins a single stage. The
+        backfill wants, whereas ``pipeline_stage`` pins a single stage.
+        ``exclude_pipeline`` is the opposite: every pipeline BUT that one — the 10-minute
+        sweep uses it to see our tickets that were moved somewhere else. The
         timestamp filter must stay first: tests/test_hubspot.py pins filters[0].
         """
         headers = {"Authorization": f"Bearer {self.token}"}
@@ -2065,6 +2068,10 @@ class HubSpotClient:
         if pipeline:
             filters.append(
                 {"propertyName": "hs_pipeline", "operator": "EQ", "value": pipeline}
+            )
+        if exclude_pipeline:
+            filters.append(
+                {"propertyName": "hs_pipeline", "operator": "NEQ", "value": exclude_pipeline}
             )
         if pipeline_stage:
             filters.append(

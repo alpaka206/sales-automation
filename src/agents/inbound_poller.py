@@ -156,8 +156,15 @@ def reconcile_ticket_stages_once() -> int:
     어차피 매핑에 없어 무해했습니다), 주워 오기 시작하면 그건 무해하지 않습니다 — CS·지원
     파이프라인의 티켓 수백 건이 이 콘솔로 들어옵니다.
 
+    **그래서 밖으로 나간 티켓은 따로 한 번 더 검색합니다** (2026-11-09). 좁힌 검색은 우리
+    파이프라인을 떠난 티켓을 다시 못 만나고, 그 이동을 아는 길이 웹훅 한 번뿐이었습니다 — 그
+    한 번이 대화가 아직 없을 때 오면 문의가 목록에 영영 남았습니다(2026-11-05, 초안을 쓰던
+    작업이 지워진 대화를 되살렸다). 두 번째 검색은 「우리 파이프라인 밖에서 바뀐 티켓」이고
+    (실측 하루 14건 안팎), 그중 **우리가 들고 있는 것만** 내립니다 — 주워 오지 않으므로 CS
+    티켓이 들어올 길은 여전히 없습니다(`stage_sync.release_tickets_moved_out`).
+
     Read-only against HubSpot; the only writes are to our own tables. Returns the number
-    of conversations that were adopted or whose stage actually moved.
+    of conversations that were adopted, moved, or released because they left our pipeline.
     """
     try:
         hubspot = HubSpotClient()
@@ -165,7 +172,11 @@ def reconcile_ticket_stages_once() -> int:
         return 0
 
     from .hubspot_backfill import B2B_PIPELINE_ID, adopt_ticket
-    from .stage_sync import sync_stage_from_hubspot, sync_ticket_subject
+    from .stage_sync import (
+        release_tickets_moved_out,
+        sync_stage_from_hubspot,
+        sync_ticket_subject,
+    )
 
     last_poll = _get_last_stage_poll_at()
     now = datetime.now(timezone.utc)
@@ -217,14 +228,29 @@ def reconcile_ticket_stages_once() -> int:
             # One bad ticket must not abort the sweep or hold back the watermark.
             logger.exception("Stage reconcile failed for ticket %s", ticket.id)
 
-    if len(tickets) >= POLL_BATCH_SIZE:
-        # 페이지가 꽉 찼다는 것은 허브스팟에 더 있다는 뜻이고, 정렬이 오름차순이라 **안 읽은
-        # 쪽이 더 최신**입니다. 워터마크를 `now` 로 밀면 그 티켓들은 다음 스윕의 창 밖으로
-        # 나가 영영 안 돌아옵니다. 읽은 데까지만 옮깁니다 — `poll_tickets_once` 가 같은 이유로
-        # 이미 그렇게 합니다.
-        read_upto = [stamp for stamp in map(_ticket_changed_at, tickets) if stamp]
-        if read_upto:
-            now = min(now, max(read_upto))
+    # 우리 파이프라인 밖에서 바뀐 티켓 — 그중 우리가 들고 있는 것은 나간 티켓입니다(docstring).
+    try:
+        moved_out = hubspot.search_tickets_sync(
+            created_after=last_poll - POLL_OVERLAP,
+            exclude_pipeline=B2B_PIPELINE_ID,
+            limit=POLL_BATCH_SIZE,
+        )
+    except Exception:
+        # 워터마크를 안 밉니다. 이 검색이 빠진 창을 다음 회차가 처음부터 다시 봅니다 —
+        # 위의 단계 맞추기 · 주워 오기는 같은 티켓을 두 번 봐도 결과가 같습니다.
+        logger.exception("HubSpot search for tickets that left our pipeline failed")
+        return changed
+    changed += release_tickets_moved_out([ticket.id for ticket in moved_out])
+
+    # 페이지가 꽉 찼다는 것은 허브스팟에 더 있다는 뜻이고, 정렬이 오름차순이라 **안 읽은
+    # 쪽이 더 최신**입니다. 워터마크를 `now` 로 밀면 그 티켓들은 다음 스윕의 창 밖으로
+    # 나가 영영 안 돌아옵니다. 읽은 데까지만 옮깁니다 — `poll_tickets_once` 가 같은 이유로
+    # 이미 그렇게 합니다. 검색이 둘이라 둘 중 덜 읽은 쪽에 맞춥니다.
+    for page in (tickets, moved_out):
+        if len(page) >= POLL_BATCH_SIZE:
+            read_upto = [stamp for stamp in map(_ticket_changed_at, page) if stamp]
+            if read_upto:
+                now = min(now, max(read_upto))
     with SessionLocal() as session:
         session.add(Event(kind=STAGE_POLL_MARKER_KIND, payload={"poll_at": now.isoformat()}))
         session.commit()

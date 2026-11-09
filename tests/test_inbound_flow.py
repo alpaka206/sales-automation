@@ -289,6 +289,64 @@ def test_durable_retry_resumes_linked_placeholder(db_session, db_session_factory
     assert detailed[0].status == "pending_approval"
 
 
+def test_a_retry_whose_draft_was_deleted_does_not_bring_the_inquiry_back(
+    db_session, db_session_factory, monkeypatch
+) -> None:
+    """2026-11-05 운영 사고. 초안을 쓰는 동안 티켓이 다른 파이프라인으로 옮겨졌고 웹훅이 대화와
+    초안을 지웠다. 실패한 작업이 재시도되며 **작업에 남은 초안 번호**로 New 관문을 비켜 갔고, 지워진
+    연락처 · 대화(New) · 초안을 새로 만들었다. 그 티켓은 이미 우리 파이프라인 밖이라 아무도 다시 안
+    내렸다. 번호만 남은 초안은 이어 쓰기가 아니라 새 접수다 — 단계부터 다시 본다."""
+    from src.agents.hubspot_reconcile import delete_conversation
+
+    monkeypatch.setattr(settings, "HUBSPOT_TICKET_STAGE_NEW", "1172180243")
+    now = datetime.now(timezone.utc)
+    job = InboundJob(
+        event_key="hubspot:ticket:T-left:created",
+        source="webhook",
+        payload={"ticket_id": "T-left"},
+        status="processing",
+        attempts=1,
+        available_at=now,
+        locked_at=now,
+    )
+    db_session.add(job)
+    db_session.commit()
+
+    info = {
+        "object_id": "hs-left",
+        "ticket_id": "T-left",
+        "ticket_stage": "1172180243",
+        "email": "anchor@example.com",
+        "full_name": "Anchor Buyer",
+        "last_message": "AI 앵커 서비스 이용 관련 문의드립니다.",
+    }
+    with patch("src.agents.inbound.SessionLocal", db_session_factory), patch(
+        "src.agents.hubspot_reconcile.SessionLocal", db_session_factory
+    ):
+        agent = InboundAgent(llm=_mock_llm(), hubspot=None)
+        message_id, conv_id, _ = agent._persist_placeholder(
+            info, "email", "ko", inbound_job_id=job.id
+        )
+        # 2분 뒤 티켓이 다른 팀 파이프라인으로 — 웹훅이 대화를 지운다.
+        delete_conversation(conv_id, "T-left")
+
+        # 그 사이 실패한 작업이 재시도된다. 지금 티켓은 다른 파이프라인의 단계다.
+        result = agent.handle(
+            {
+                **info,
+                "ticket_stage": "555000111",
+                "_inbound_job_id": job.id,
+                "_draft_message_id": message_id,
+            }
+        )
+
+    assert result["status"] == "skipped_not_new"
+    db_session.expire_all()
+    assert db_session.query(Conversation).filter_by(hubspot_ticket_id="T-left").count() == 0
+    assert db_session.query(Message).count() == 0
+    assert db_session.query(Contact).count() == 0
+
+
 def test_later_contact_reply_marks_latest_sent_message_answered(db_session) -> None:
     llm = _mock_llm()
     first_event = {
