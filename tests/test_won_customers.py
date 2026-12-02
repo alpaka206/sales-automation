@@ -66,8 +66,8 @@ def test_unit_price_matches_the_operators_own_sheet():
     것은 `tests/test_db_migrate.py::TestVatInclusiveAmount` 입니다.
 
     아래 두 건은 그 함수의 산수를 봅니다 — 금액 ÷ (크레딧 ÷ 60).
-    집나간 햄지: 1,566,000원 · 64,800 크레딧 → 1,450원/분.
-    서울대학교: 20,000,000원 · 456,120 크레딧 → 2,630.89 원/분 — 딱 떨어지지 않으므로
+    예시 크리에이터: 1,566,000원 · 64,800 크레딧 → 1,450원/분.
+    예시대학교: 20,000,000원 · 456,120 크레딧 → 2,630.89 원/분 — 딱 떨어지지 않으므로
     소수점을 남깁니다. 반올림하면 되짚어 곱했을 때 금액이 안 맞습니다.
     """
     krw = ClientContract(
@@ -268,11 +268,11 @@ def test_a_unique_won_company_reuses_its_client_id(factory):
         contact = Contact(
             normalized_email="buyer@gmail.com",
             full_name="Buyer",
-            company="JUPITER AND MERCURY",
+            company="EXAMPLE STUDIO",
             domain="gmail.com",
         )
         session.add_all(
-            [contact, Client(client_id=1323, company="JUPITER AND MERCURY")]
+            [contact, Client(client_id=1323, company="EXAMPLE STUDIO")]
         )
         session.flush()
 
@@ -320,7 +320,7 @@ def test_each_band_allocates_its_own_numbers(factory):
     from src.agents.client_ids import next_client_id
 
     with factory() as session:
-        session.add(Client(client_id=2102, company="집나간 햄지"))
+        session.add(Client(client_id=2102, company="예시 크리에이터"))
         session.commit()
         assert next_client_id(session, "GTM Outbound") == 2103
         assert next_client_id(session, "Interactive") == 3001
@@ -365,16 +365,16 @@ def test_won_waiting_row_finds_and_links_a_unique_existing_company(factory):
         contact = Contact(
             normalized_email="buyer@gmail.com",
             full_name="Buyer",
-            company="JUPITER AND MERCURY",
+            company="EXAMPLE STUDIO",
             domain="gmail.com",
         )
         session.add_all(
-            [contact, Client(client_id=1323, company="JUPITER AND MERCURY")]
+            [contact, Client(client_id=1323, company="EXAMPLE STUDIO")]
         )
         session.flush()
         conversation = Conversation(
             contact_id=contact.id,
-            hubspot_ticket_id="T-JUPITER",
+            hubspot_ticket_id="T-STUDIO",
             stage="won",
         )
         session.add(conversation)
@@ -397,21 +397,21 @@ def test_saving_a_contract_completes_its_waiting_row(factory):
         contact = Contact(
             normalized_email="buyer@example.com",
             full_name="Buyer",
-            company="JUPITER AND MERCURY",
+            company="EXAMPLE STUDIO",
         )
-        client = Client(client_id=1323, company="JUPITER AND MERCURY")
+        client = Client(client_id=1323, company="EXAMPLE STUDIO")
         session.add_all([contact, client])
         session.flush()
         conversation = Conversation(
             contact_id=contact.id,
-            hubspot_ticket_id="T-JUPITER",
+            hubspot_ticket_id="T-STUDIO",
             stage="won",
         )
         session.add(conversation)
         session.flush()
         pending = PendingWon(
-            ticket_id="T-JUPITER",
-            company="JUPITER AND MERCURY",
+            ticket_id="T-STUDIO",
+            company="EXAMPLE STUDIO",
             conversation_id=conversation.id,
         )
         session.add(pending)
@@ -439,14 +439,14 @@ def test_a_ticket_that_already_has_a_contract_never_waits(factory):
 
     with factory() as session:
         contact = Contact(
-            normalized_email="buyer@snu.ac.kr", full_name="Buyer", company="서울대학교 산학협력단"
+            normalized_email="buyer@example.ac.kr", full_name="Buyer", company="예시대학교 산학협력단"
         )
-        client = Client(client_id=1108, company="서울대학교")
+        client = Client(client_id=1108, company="예시대학교")
         session.add_all([contact, client])
         session.flush()
-        session.add(ClientContract(client_id=1108, seq=1, ticket_id="T-SNU"))
+        session.add(ClientContract(client_id=1108, seq=1, ticket_id="T-UNIV"))
         conversation = Conversation(
-            contact_id=contact.id, hubspot_ticket_id="T-SNU", stage="won"
+            contact_id=contact.id, hubspot_ticket_id="T-UNIV", stage="won"
         )
         session.add(conversation)
         session.flush()
@@ -496,21 +496,21 @@ def test_typing_a_ticket_into_a_contract_clears_that_waiting_row(factory):
 
     with factory() as session:
         contact = Contact(
-            normalized_email="buyer@snu.ac.kr", full_name="Buyer", company="서울대학교 산학협력단"
+            normalized_email="buyer@example.ac.kr", full_name="Buyer", company="예시대학교 산학협력단"
         )
-        client = Client(client_id=1108, company="서울대학교")
+        client = Client(client_id=1108, company="예시대학교")
         session.add_all([contact, client])
         session.flush()
-        contract = ClientContract(client_id=1108, seq=1, ticket_id="T-SNU")
+        contract = ClientContract(client_id=1108, seq=1, ticket_id="T-UNIV")
         conversation = Conversation(
-            contact_id=contact.id, hubspot_ticket_id="T-SNU", stage="won"
+            contact_id=contact.id, hubspot_ticket_id="T-UNIV", stage="won"
         )
         session.add_all([contract, conversation])
         session.flush()
         session.add(
             PendingWon(
-                ticket_id="T-SNU",
-                company="서울대학교 산학협력단",
+                ticket_id="T-UNIV",
+                company="예시대학교 산학협력단",
                 client_id=1160,
                 conversation_id=conversation.id,
             )
@@ -893,20 +893,20 @@ def test_an_empty_customer_can_be_removed_but_a_contracted_one_cannot(factory):
 
     with factory() as session:
         contact = Contact(
-            normalized_email="a@snu.ac.kr", full_name="A", company="서울대학교 산학협력단",
+            normalized_email="a@example.ac.kr", full_name="A", company="예시대학교 산학협력단",
             sheet_client_id=1160,
         )
         session.add_all([
             contact,
-            Client(client_id=1160, company="서울대학교 산학협력단"),
-            Client(client_id=1108, company="서울대학교"),
+            Client(client_id=1160, company="예시대학교 산학협력단"),
+            Client(client_id=1108, company="예시대학교"),
         ])
         session.flush()
         session.add_all([
-            ClientContract(client_id=1108, seq=1, ticket_id="T-SNU"),
-            Conversation(contact_id=contact.id, hubspot_ticket_id="T-SNU",
+            ClientContract(client_id=1108, seq=1, ticket_id="T-UNIV"),
+            Conversation(contact_id=contact.id, hubspot_ticket_id="T-UNIV",
                          stage="won", sheet_client_id=1160),
-            PendingWon(ticket_id="T-OTHER", company="서울대학교 산학협력단", client_id=1160),
+            PendingWon(ticket_id="T-OTHER", company="예시대학교 산학협력단", client_id=1160),
         ])
         session.commit()
 
@@ -1026,24 +1026,24 @@ def test_0090_drops_waiting_rows_whose_ticket_is_already_contracted(db_engine):
 
     with Session(db_engine) as session:
         contact = Contact(
-            normalized_email="buyer@snu.ac.kr", full_name="Buyer", company="서울대학교 산학협력단"
+            normalized_email="buyer@example.ac.kr", full_name="Buyer", company="예시대학교 산학협력단"
         )
         other = Contact(normalized_email="open@example.com", full_name="Open", company="아직")
-        session.add_all([contact, other, Client(client_id=1108, company="서울대학교")])
+        session.add_all([contact, other, Client(client_id=1108, company="예시대학교")])
         session.flush()
         session.add_all([
-            ClientContract(client_id=1108, seq=1, ticket_id="T-SNU"),
+            ClientContract(client_id=1108, seq=1, ticket_id="T-UNIV"),
             # 2차 계약에도 같은 티켓이 적혀 있으면 1차가 이깁니다.
-            ClientContract(client_id=1108, seq=2, ticket_id="T-SNU"),
+            ClientContract(client_id=1108, seq=2, ticket_id="T-UNIV"),
         ])
         contracted = Conversation(
-            contact_id=contact.id, hubspot_ticket_id="T-SNU", stage="won"
+            contact_id=contact.id, hubspot_ticket_id="T-UNIV", stage="won"
         )
         untouched = Conversation(contact_id=other.id, hubspot_ticket_id="T-OPEN", stage="won")
         session.add_all([contracted, untouched])
         session.flush()
         session.add_all([
-            PendingWon(ticket_id="T-SNU", company="서울대학교 산학협력단",
+            PendingWon(ticket_id="T-UNIV", company="예시대학교 산학협력단",
                        conversation_id=contracted.id),
             PendingWon(ticket_id="T-OPEN", company="아직 계약 없음",
                        conversation_id=untouched.id),
@@ -1058,7 +1058,7 @@ def test_0090_drops_waiting_rows_whose_ticket_is_already_contracted(db_engine):
 
     with Session(db_engine) as session:
         rows = {row.ticket_id: row for row in session.query(PendingWon)}
-        assert (rows["T-SNU"].status, rows["T-SNU"].client_id) == ("done", 1108)
+        assert (rows["T-UNIV"].status, rows["T-UNIV"].client_id) == ("done", 1108)
         assert (rows["T-OPEN"].status, rows["T-OPEN"].client_id) == ("pending", None)
         assert session.get(Conversation, contacted_id).sheet_client_id == 1108
         assert session.get(Contact, contact_id).sheet_client_id == 1108
@@ -1123,10 +1123,10 @@ def test_0089_backfills_only_an_unambiguous_pending_company(db_engine):
     from src.db.models import Conversation, PendingWon
 
     with Session(db_engine) as session:
-        jupiter_contact = Contact(
-            normalized_email="jupiter@example.com",
-            full_name="Jupiter",
-            company="JUPITER AND MERCURY",
+        studio_contact = Contact(
+            normalized_email="studio@example.com",
+            full_name="Studio",
+            company="EXAMPLE STUDIO",
         )
         acme_contact = Contact(
             normalized_email="acme@example.com",
@@ -1135,17 +1135,17 @@ def test_0089_backfills_only_an_unambiguous_pending_company(db_engine):
         )
         session.add_all(
             [
-                jupiter_contact,
+                studio_contact,
                 acme_contact,
-                Client(client_id=1323, company="JUPITER AND MERCURY"),
+                Client(client_id=1323, company="EXAMPLE STUDIO"),
                 Client(client_id=1101, company="ACME"),
                 Client(client_id=1102, company="ACME"),
             ]
         )
         session.flush()
-        jupiter = Conversation(
-            contact_id=jupiter_contact.id,
-            hubspot_ticket_id="T-JUPITER",
+        studio = Conversation(
+            contact_id=studio_contact.id,
+            hubspot_ticket_id="T-STUDIO",
             stage="won",
         )
         acme = Conversation(
@@ -1153,14 +1153,14 @@ def test_0089_backfills_only_an_unambiguous_pending_company(db_engine):
             hubspot_ticket_id="T-ACME",
             stage="won",
         )
-        session.add_all([jupiter, acme])
+        session.add_all([studio, acme])
         session.flush()
         session.add_all(
             [
                 PendingWon(
-                    ticket_id="T-JUPITER",
-                    company="JUPITER AND MERCURY",
-                    conversation_id=jupiter.id,
+                    ticket_id="T-STUDIO",
+                    company="EXAMPLE STUDIO",
+                    conversation_id=studio.id,
                 ),
                 PendingWon(
                     ticket_id="T-ACME",
@@ -1170,8 +1170,8 @@ def test_0089_backfills_only_an_unambiguous_pending_company(db_engine):
             ]
         )
         session.commit()
-        jupiter_id = jupiter.id
-        jupiter_contact_id = jupiter_contact.id
+        studio_id = studio.id
+        studio_contact_id = studio_contact.id
 
     migration = importlib.import_module(
         "src.db.migrations.0089_pending_won_finds_existing_client"
@@ -1183,10 +1183,10 @@ def test_0089_backfills_only_an_unambiguous_pending_company(db_engine):
             row.ticket_id: row
             for row in session.query(PendingWon).order_by(PendingWon.ticket_id)
         }
-        assert rows["T-JUPITER"].client_id == 1323
+        assert rows["T-STUDIO"].client_id == 1323
         assert rows["T-ACME"].client_id is None
-        assert session.get(Conversation, jupiter_id).sheet_client_id == 1323
-        assert session.get(Contact, jupiter_contact_id).sheet_client_id == 1323
+        assert session.get(Conversation, studio_id).sheet_client_id == 1323
+        assert session.get(Contact, studio_contact_id).sheet_client_id == 1323
 
 
 def test_waiting_list_has_no_manual_hold_action():

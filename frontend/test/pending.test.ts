@@ -5,7 +5,7 @@ import type { ListData } from "../src/screens/won/shared";
 const pending = (overrides: Partial<ListData["pending"][number]> = {}) => ({
   id: 7,
   ticket_id: "T-7",
-  company: "JUPITER AND MERCURY",
+  company: "EXAMPLE STUDIO",
   client_id: 1323,
   next_seq: 2,
   ...overrides,

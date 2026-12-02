@@ -93,7 +93,7 @@ def test_a_failed_lookup_leaves_the_queue_alone(db):
     [
         ("https://perso.ai", "https://perso.ai"),
         ("  perso.ai/ko  ", "https://perso.ai/ko"),
-        ("www.youtube.com/@Banheiristas", "https://www.youtube.com/@Banheiristas"),
+        ("www.youtube.com/@ExampleChannel", "https://www.youtube.com/@ExampleChannel"),
         # 화면이 이 값을 `<a href>` 에 그대로 넣습니다. 저쪽에서 온 글자라 스킴을 고릅니다.
         ("javascript:alert(1)", ""),
         ("data:text/html,<script>", ""),

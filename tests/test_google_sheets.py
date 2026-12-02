@@ -130,12 +130,12 @@ def test_header_below_a_merged_group_label_row_is_found(monkeypatch):
             ["", "", "", "", "고객사", "", "고객사 담당자"],
             ["Client ID", "Pipeline", "기업 종류", "Company Name",
              "Full Name", "Email", "Plan"],
-            ["9001", "MQL", "기업", "한스바이오메드", "Kim", "c@hansbiomed.com", "Pro"],
+            ["9001", "MQL", "기업", "예시바이오", "Kim", "c@example-bio.com", "Pro"],
         ],
         # limit=10 from the first data row (3) reads rows 3..12.
         "range_values": {
             "'Inbound DB'!A3:G12": [
-                ["9001", "MQL", "기업", "한스바이오메드", "Kim", "c@hansbiomed.com", "Pro"],
+                ["9001", "MQL", "기업", "예시바이오", "Kim", "c@example-bio.com", "Pro"],
             ],
         },
     }
@@ -146,9 +146,9 @@ def test_header_below_a_merged_group_label_row_is_found(monkeypatch):
     assert len(records) == 1
     assert records[0]["client_id"] == "9001"
     # English column names from the rebuilt workbook must map like the Korean ones.
-    assert records[0]["company"] == "한스바이오메드"
+    assert records[0]["company"] == "예시바이오"
     assert records[0]["full_name"] == "Kim"
-    assert records[0]["email"] == "c@hansbiomed.com"
+    assert records[0]["email"] == "c@example-bio.com"
     assert records[0]["plan"] == "Pro"
     # Row 3 is the first data row; the label row and the header must not be records,
     # and the number has to be the real sheet row so stage updates hit the right cell.

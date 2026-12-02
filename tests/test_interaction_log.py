@@ -660,7 +660,7 @@ def test_our_own_address_is_never_read_as_the_customer():
     assert is_our_address("support@45169260.hubspot-inbox.com")
     # 그 외는 전부 상대가 보낸 것.
     assert not is_our_address("customer@gmail.com")
-    assert not is_our_address("buyer@holywater.tech")
+    assert not is_our_address("buyer@client-example.tech")
     assert not is_our_address("")
 
 

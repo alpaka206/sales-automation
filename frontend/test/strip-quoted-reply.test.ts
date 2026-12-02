@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { stripQuotedReply } from "../src/lib/format";
 
-// 운영자가 본 그대로의 모양입니다 (2026-09-01, 티켓 331342615228 의 회신).
+// 운영자가 본 그대로의 모양입니다 (2026-09-01 실제 회신의 모양 — 주소와 문의 내용은 예시로 바꿨습니다).
 // 답장 아래에 붙은 인용문이 **바로 위 줄에 이미 서 있는 그 문의**입니다.
 const REPLY = `Namaste 😊
 Perso Dubbing ka use karne ke liye dhanyavaad.
 
-On Mon, Aug 31, 2026 at 6:55 PM, piyushdigitechhealthcare@gmail.com wrote:
->Email: piyushdigitechhealthcare@gmail.com
->Inquiry Details: muje apne hisab se customise krvane h`;
+On Mon, Aug 31, 2026 at 6:55 PM, customer@example.com wrote:
+>Email: customer@example.com
+>Inquiry Details: I would like to customise it for my channel`;
 
 describe("stripQuotedReply", () => {
   it("답장이 새로 한 말만 남긴다", () => {

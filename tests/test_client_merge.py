@@ -17,23 +17,23 @@ from src.db.models import (
 
 def test_merge_moves_all_references_and_renumbers_contract_collision(db_session) -> None:
     target_contact = Contact(
-        normalized_email="first@jupiter-mercury.com",
+        normalized_email="first@example-studio.com",
         full_name="First",
-        company="JUPITER AND MERCURY",
+        company="EXAMPLE STUDIO",
         sheet_client_id=1323,
     )
     source_contact = Contact(
-        normalized_email="second@jupiter-mercury.com",
+        normalized_email="second@example-studio.com",
         full_name="Second",
-        company="JUPITER AND MERCURY",
+        company="EXAMPLE STUDIO",
         sheet_client_id=1364,
     )
     db_session.add_all([target_contact, source_contact])
     db_session.flush()
-    target = Client(client_id=1323, company="JUPITER AND MERCURY")
+    target = Client(client_id=1323, company="EXAMPLE STUDIO")
     source = Client(
         client_id=1364,
-        company="JUPITER AND MERCURY",
+        company="EXAMPLE STUDIO",
         contact_id=source_contact.id,
         country="US",
     )
@@ -57,7 +57,7 @@ def test_merge_moves_all_references_and_renumbers_contract_collision(db_session)
             ),
             PendingWon(
                 ticket_id="ticket-1364",
-                company="JUPITER AND MERCURY",
+                company="EXAMPLE STUDIO",
                 client_id=1364,
                 conversation_id=conversation.id,
             ),
@@ -66,7 +66,7 @@ def test_merge_moves_all_references_and_renumbers_contract_collision(db_session)
     db_session.flush()
 
     result = merge_client_ids(
-        db_session, 1364, 1323, "JUPITER AND MERCURY"
+        db_session, 1364, 1323, "EXAMPLE STUDIO"
     )
     db_session.commit()
 
@@ -93,10 +93,10 @@ def test_merge_refuses_a_different_stored_company(db_session) -> None:
                 company="OTHER COMPANY",
                 sheet_client_id=1364,
             ),
-            Client(client_id=1323, company="JUPITER AND MERCURY"),
+            Client(client_id=1323, company="EXAMPLE STUDIO"),
         ]
     )
     db_session.flush()
 
     with pytest.raises(ClientMergeConflict, match="do not all match"):
-        merge_client_ids(db_session, 1364, 1323, "JUPITER AND MERCURY")
+        merge_client_ids(db_session, 1364, 1323, "EXAMPLE STUDIO")

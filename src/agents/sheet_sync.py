@@ -769,8 +769,8 @@ def sync_pending_inbound_rows(limit: int = 50) -> int:
                 continue
             when = inbound.created_at
             # 고객사 이름·국가는 「고객 기본 정보」가 원본입니다. 그 Client ID 가 이미
-            # 수주 고객이면 거기 적힌 철자를 씁니다 — 같은 회사가 세 번 문의해도 서울대학교 /
-            # 서울대 / SNU 로 갈라지지 않도록. 시트 수식으로는 이걸 못 합니다: Inbound DB 가
+            # 수주 고객이면 거기 적힌 철자를 씁니다 — 같은 회사가 세 번 문의해도 예시대학교 /
+            # 예시대 / Example Univ 로 갈라지지 않도록. 시트 수식으로는 이걸 못 합니다: Inbound DB 가
             # 고객 기본 정보를 조회하면 그 반대 방향과 순환 참조가 되고, 조회가 빈 리드
             # 153건은 이름을 잃습니다. 값으로 쓰면 둘 다 없습니다.
             master = session.get(Client, reserved_client_id) if reserved_client_id else None

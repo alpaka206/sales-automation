@@ -19,7 +19,7 @@ from src.agents import won_sheets
 from src.agents.won_sheets import CLIENTS, _client_row, plan_tab
 
 
-def _client(client_id: int, company: str = "서울대학교"):
+def _client(client_id: int, company: str = "예시대학교"):
     return SimpleNamespace(
         client_id=client_id,
         company=company,
@@ -65,8 +65,8 @@ def test_an_empty_sheet_fills_from_the_top():
 
 
 def test_the_same_client_id_is_overwritten_in_place():
-    grid = _sheet({"A": "1108", "C": "서울대학교"})
-    plan = plan_tab(CLIENTS, grid, [_client_row(_client(1108, "서울대 빅데이터"))], {"1108"})
+    grid = _sheet({"A": "1108", "C": "예시대학교"})
+    plan = plan_tab(CLIENTS, grid, [_client_row(_client(1108, "예시대 연구소"))], {"1108"})
 
     assert "'고객 기본 정보'!C2:C2" in [entry["range"] for entry in plan.raw]
     # 새 행이 생기면 안 됩니다.
@@ -88,7 +88,7 @@ def test_a_row_for_an_unknown_client_is_left_alone():
 
 def test_a_hand_typed_row_is_adopted_once_the_console_knows_that_client():
     """운영자가 먼저 채워 둔 1108 행. 콘솔이 그 행을 이어받아야 두 줄이 안 됩니다."""
-    grid = _sheet({"A": "9999", "C": "남의 행"}, {"A": "1108", "C": "서울대학교"})
+    grid = _sheet({"A": "9999", "C": "남의 행"}, {"A": "1108", "C": "예시대학교"})
     plan = plan_tab(CLIENTS, grid, [_client_row(_client(1108))], {"1108"})
 
     assert [entry["range"] for entry in plan.entered] == [
@@ -99,7 +99,7 @@ def test_a_hand_typed_row_is_adopted_once_the_console_knows_that_client():
 
 
 def test_a_row_the_console_no_longer_has_is_cleared_but_formulas_survive():
-    grid = _sheet({"A": "2102", "C": "집나간 햄지"})
+    grid = _sheet({"A": "2102", "C": "예시 크리에이터"})
     plan = plan_tab(CLIENTS, grid, [], {"2102"})
 
     # B·G(수식)와 D(Website URL)·E(산업 분야)·H(최초 연락일)는 콘솔이 안 쓰므로 그대로

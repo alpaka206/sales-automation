@@ -100,7 +100,7 @@ export function WonNew() {
     return Math.max(base, ...used) + 1;
   };
   // 이미 있는 고객과 이름이 겹치는지. 서버는 **완전 일치**만 막으므로(client_ids 의
-  // `company_key`) 「서울대학교」와 「서울대학교 산학협력단」은 그냥 통과합니다 — 실제로
+  // `company_key`) 「예시대학교」와 「예시대학교 산학협력단」은 그냥 통과합니다 — 실제로
   // 그렇게 한 회사에 번호가 둘 생겼습니다. 사람만 판단할 수 있는 일이라 판단 재료를 줍니다.
   const nameKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9가-힣]/g, "");
   const typed = nameKey(company);
@@ -174,7 +174,7 @@ export function WonNew() {
                         이름이 비슷한 고객이 이미 있습니다. 같은 회사라면 새 번호를 내지 말고
                         그 고객에 계약을 추가하세요.
                         {/* 검색어를 넣지 않고 **그 고객을 바로 고릅니다.** 검색은 원문
-                            부분일치라 「서울대학교 산학협력단」으로 「서울대학교」를 못 찾습니다 —
+                            부분일치라 「예시대학교 산학협력단」으로 「예시대학교」를 못 찾습니다 —
                             경고가 방금 이름을 대 준 고객이 목록에서 사라집니다. */}
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
                           {similar.map((row) => (
